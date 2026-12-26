@@ -107,7 +107,7 @@ func (prober *prober) probeSession(ctx context.Context) *observation.Session {
 	session.OcspStapled = len(state.OCSPResponse) != 0
 
 	if peerCertificates := state.PeerCertificates; len(peerCertificates) != 0 && peerCertificates[0] != nil {
-		prober.noteLeafCertificate(peerCertificates[0].Raw)
+		prober.certificates.add(peerCertificates[0].Raw)
 	}
 
 	session.EarlyData = prober.readEarlyData(conn, recorder, keyLog, keyLogMutex, state)

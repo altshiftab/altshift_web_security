@@ -18,20 +18,38 @@ import (
 // https://github.com/badkeys/debianopenssl.
 const debianPublicKey = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCyxuehg/eg5At6HoGkD2S+GLQD6J0FahACHaT+9qJh2eHp3eVkwO0TK7dL9PIP+jBkG6us7w3CbYbnqtMskWO+9CYFhAC1kRa2KcbdhjfnfgxfhPFnwDUNl4R4V827/bTN3TW6DGbW68ws+LCK/WVqokg6UiGHo0lvXbUruFVyTQIDAQAB"
 
+const (
+	ecdsaPublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcBkPZBdrSWuVYY9jcaJD+QeLO7SExz8+WaQEeMCJ/q5cj/R0y7Z4IcqRQnPXrue+JicrWth5I2oIXI5XXH8y8A=="
+	// ed448CertificateData is a certificate for a key of a type that neither x509 nor any list knows.
+	ed448CertificateData = "MIIBbDCB7aADAgECAhQBQ9/trtNQnyVAjL1fTucUrM8eIjAFBgMrZXEwFzEVMBMGA1UEAwwMZXhhbXBsZS50ZXN0MB4XDTI2MTIyNjEyNTUzNVoXDTM2MTIyMzEyNTUzNVowFzEVMBMGA1UEAwwMZXhhbXBsZS50ZXN0MEMwBQYDK2VxAzoATrfJ+BWfEEwQRrdWFCcs8H4hDVeNhdbujNGpO1rZuVZcsEq69CgXON8noy3taiyS99veGxiNzsyAozIwMDAdBgNVHQ4EFgQUNwOo0RJCKaTnq9aV7jdWfsWp7cMwDwYDVR0TAQH/BAUwAwEB/zAFBgMrZXEDcwCCg6RQnKpL1i7spziJBYfFmXSCBnUlBqRA/pf3RAviRwYXhVv/I577ji/0tOnAxhO4swh64N2HCAB1KR+tCqfxaMzE5KSASEUswBA4z7NYFolhLIi/YhO1e4Fgi0hq70e0eJjGWAcEIU0Vw/5ByGj7MwA="
+)
+
+// everyKey is a blocklist that knows every key it is asked for.
+type everyKey struct{}
+
+func (everyKey) Lookup([sha256.Size]byte) (string, bool) { return "a list of every key", true }
+
 // issuerKey signs the certificates below. It is as good as any, and fixed so that they are too.
 var issuerKey = ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 
 var (
 	soundCertificate  = mustCertificate(ed25519.NewKeyFromSeed([]byte("0123456789abcdef0123456789abcdef")).Public())
 	debianCertificate = mustCertificate(mustPublicKey(debianPublicKey))
+	ecdsaCertificate  = mustCertificate(mustPublicKey(ecdsaPublicKey))
+	ed448Certificate  = mustDecode(ed448CertificateData)
 )
 
-func mustPublicKey(encoded string) any {
+func mustDecode(encoded string) []byte {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		panic(err)
 	}
-	key, err := x509.ParsePKIXPublicKey(data)
+
+	return data
+}
+
+func mustPublicKey(encoded string) any {
+	key, err := x509.ParsePKIXPublicKey(mustDecode(encoded))
 	if err != nil {
 		panic(err)
 	}
@@ -90,6 +108,19 @@ func TestAnalyzeCertificateKeys(t *testing.T) {
 			blocklists:   []compromised_key.Blocklist{oneKey(soundKeyHash)},
 			expected:     []string{rule_id.CertificateKeyCompromised},
 			expectedText: []string{"2 certificate(s)", "a test list", "CVE-2008-0166"},
+		},
+		{
+			name:         "an ecdsa key is looked up too",
+			certificates: [][]byte{ecdsaCertificate},
+			blocklists:   []compromised_key.Blocklist{everyKey{}},
+			expected:     []string{rule_id.CertificateKeyCompromised},
+			expectedText: []string{"a list of every key"},
+		},
+		{
+			name:         "a key of a type no list covers is not a pass",
+			certificates: [][]byte{soundCertificate, ed448Certificate},
+			expected:     []string{rule_id.CheckNotDetermined},
+			expectedText: []string{"key type of 1 of the server's certificates"},
 		},
 		{
 			name:         "no certificate is not a pass",

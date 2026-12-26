@@ -31,11 +31,19 @@ func analyzeCertificateKeys(
 
 	var compromised []string
 	var unreadable int
+	var unsupported int
 
 	for _, leafCertificate := range result.LeafCertificates {
 		certificate, err := x509.ParseCertificate(leafCertificate)
 		if err != nil || certificate == nil {
 			unreadable++
+
+			continue
+		}
+
+		// Such a key is on no list, whether or not others hold it, so not finding it means nothing.
+		if _, ok := compromised_key.KeyHash(certificate.PublicKey); !ok {
+			unsupported++
 
 			continue
 		}
@@ -70,6 +78,19 @@ func analyzeCertificateKeys(
 			internal.MakeNotDeterminedResult(
 				certificateKeyCheck,
 				fmt.Sprintf("%d of the server's certificates could not be read", unreadable),
+			),
+		)
+	}
+
+	if unsupported != 0 {
+		results = append(
+			results,
+			internal.MakeNotDeterminedResult(
+				certificateKeyCheck,
+				fmt.Sprintf(
+					"no list of compromised keys covers the key type of %d of the server's certificates",
+					unsupported,
+				),
 			),
 		)
 	}

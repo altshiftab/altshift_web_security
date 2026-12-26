@@ -17,10 +17,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
-	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -111,9 +110,8 @@ type prober struct {
 	incompleteMutex sync.Mutex
 	incomplete      []*observation.Phase
 
-	// leafCertificates are the distinct certificates seen, keyed by their DER.
-	leafCertificatesMutex sync.Mutex
-	leafCertificates      map[string]struct{}
+	// certificates are those the server showed.
+	certificates *certificateCollector
 }
 
 // Probe asks a server everything the checks need to know.
@@ -149,7 +147,7 @@ func Probe(ctx context.Context, target *observation.Target, settings *Settings) 
 		serverName: serverName,
 		settings:   settings,
 
-		leafCertificates: map[string]struct{}{},
+		certificates: newCertificateCollector(),
 	}
 
 	versions := prober.probeVersions(ctx)
@@ -182,7 +180,13 @@ func Probe(ctx context.Context, target *observation.Target, settings *Settings) 
 	result.Renegotiation = renegotiationFrom(accepted)
 	result.Session = prober.probeSession(ctx)
 
-	result.LeafCertificates = prober.takeLeafCertificates()
+	result.LeafCertificates = prober.certificates.leafCertificates()
+	if missed := prober.certificates.missed(); len(missed) != 0 {
+		prober.noteIncomplete(
+			"certificates",
+			fmt.Sprintf("the server's certificate could not be read for the key type(s) %s", strings.Join(missed, ", ")),
+		)
+	}
 	result.Incomplete = prober.takeIncomplete()
 
 	return result, nil
@@ -232,34 +236,6 @@ func (prober *prober) takeIncomplete() []*observation.Phase {
 	defer prober.incompleteMutex.Unlock()
 
 	return prober.incomplete
-}
-
-// noteLeafCertificate keeps a certificate the server showed as its own. Every handshake below TLS 1.3
-// carries one in the clear, so enumerating the cipher suites draws out the certificate of each kind of
-// key the server has.
-func (prober *prober) noteLeafCertificate(certificate []byte) {
-	if len(certificate) == 0 {
-		return
-	}
-
-	prober.leafCertificatesMutex.Lock()
-	defer prober.leafCertificatesMutex.Unlock()
-
-	prober.leafCertificates[string(certificate)] = struct{}{}
-}
-
-// takeLeafCertificates returns the certificates in an order that does not depend on which handshake
-// finished first.
-func (prober *prober) takeLeafCertificates() [][]byte {
-	prober.leafCertificatesMutex.Lock()
-	defer prober.leafCertificatesMutex.Unlock()
-
-	var certificates [][]byte
-	for _, certificate := range slices.Sorted(maps.Keys(prober.leafCertificates)) {
-		certificates = append(certificates, []byte(certificate))
-	}
-
-	return certificates
 }
 
 // takeConnection claims one against the budget.
@@ -323,11 +299,7 @@ func (prober *prober) handshake(ctx context.Context, clientHello *wire.ClientHel
 		return nil, fmt.Errorf("parse flight: %w", err)
 	}
 
-	// A certificate that cannot be read out of its message says nothing about what the server
-	// negotiates, which is what the flight is for.
-	if leafCertificate, err := wire.ParseLeafCertificate(flight.CertificateBytes); err == nil {
-		prober.noteLeafCertificate(leafCertificate)
-	}
+	prober.certificates.addFlight(flight)
 
 	return flight, nil
 }

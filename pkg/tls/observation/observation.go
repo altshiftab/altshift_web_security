@@ -30,6 +30,11 @@ type Observation struct {
 	Renegotiation *Renegotiation
 	Order         *Order
 	Session       *Session
+	// LeafCertificates is every distinct certificate the server showed as its own,
+	// in DER. A server may hold several and choose by the cipher suite, or by what
+	// the client can verify, and a server that speaks only TLS 1.3 shows them under
+	// encryption, where only that of the session is seen.
+	LeafCertificates [][]byte
 	// Incomplete names the phases that were cut short, by a connection budget, a
 	// timeout, or a server that stopped answering. A check whose phase is here is
 	// reported as undetermined rather than as a pass.

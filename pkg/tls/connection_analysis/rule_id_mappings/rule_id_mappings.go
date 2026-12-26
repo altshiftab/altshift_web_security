@@ -57,6 +57,8 @@ var RuleIdToSeverity = map[string]Severity{
 
 	rule_id.ExtendedMasterSecretUnsupported: SeverityMedium,
 
+	rule_id.CertificateKeyCompromised: SeverityHigh,
+
 	rule_id.CheckNotDetermined: SeverityInfo,
 }
 
@@ -91,6 +93,8 @@ var RuleIdToTitle = map[string]string{
 
 	rule_id.ExtendedMasterSecretUnsupported: "The server does not support the extended master secret",
 
+	rule_id.CertificateKeyCompromised: "The private key of the server's certificate is publicly known",
+
 	rule_id.CheckNotDetermined: "A check could not be completed",
 }
 
@@ -123,6 +127,8 @@ var RuleIdToDescription = map[string]string{
 	rule_id.OcspStaplingMissing: "The server does not staple an OCSP response to its certificate. Without one, a client wanting to check whether the certificate has been revoked has to ask the certificate authority itself, which tells the authority what the client is visiting and, since such checks usually fail open, often does not happen at all.",
 
 	rule_id.ExtendedMasterSecretUnsupported: "The server does not support the extended master secret extension of RFC 7627. Without it the master secret does not depend on the handshake that produced it, which is what the triple handshake attack exploits to make two different connections share a secret and let an attacker's session be mistaken for the victim's.",
+
+	rule_id.CertificateKeyCompromised: "The private key that belongs to a certificate the server presents is known to others: it is among those Debian's broken OpenSSL could generate, or was found published. Anyone holding it can pose as the server to every client that trusts the certificate, and read the sessions of cipher suites without forward secrecy. Renewing the certificate over the same key changes nothing: the key has to be replaced, and the certificate revoked.",
 
 	rule_id.CheckNotDetermined: "The check could not be completed, so nothing is reported about it either way. The properties of this result name the check and say what stopped it. It is not a pass.",
 }

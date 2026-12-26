@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/altshiftab/altshift_domain_security/pkg/compromised_key"
 	tlsAnalysis "github.com/altshiftab/altshift_web_security/pkg/tls/connection_analysis/analysis"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/observation"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/probe"
@@ -29,6 +30,8 @@ type tlsSettings struct {
 	minLevel       string
 	exitCode       bool
 	asJson         bool
+
+	badkeysBlocklist string
 }
 
 func newTlsCommand() *command {
@@ -109,6 +112,18 @@ func newTlsCommand() *command {
 					),
 					"4",
 				),
+				option.WithMetavar(
+					option.NewStringOption(
+						0,
+						"badkeys-blocklist",
+						"A decompressed badkeys blocklist.dat to look the keys of certificates up in, as badkeys "+
+							"--update-bl leaves in ~/.cache/badkeys. Debian's weak OpenSSL keys of 1024 and 2048 "+
+							"bits are recognised without it.",
+						false,
+						&settings.badkeysBlocklist,
+					),
+					"PATH",
+				),
 			},
 			Positionals: []option.Option{
 				option.WithMetavar(
@@ -140,6 +155,11 @@ func runTls(ctx context.Context, settings *tlsSettings, out io.Writer) error {
 		return fmt.Errorf("split target: %w", err)
 	}
 
+	keyBlocklists, err := loadKeyBlocklists(settings.badkeysBlocklist)
+	if err != nil {
+		return fmt.Errorf("load key blocklists: %w", err)
+	}
+
 	target := &observation.Target{Host: host, Port: port, ServerName: settings.serverName}
 
 	probeSettings := probe.DefaultSettings()
@@ -159,7 +179,7 @@ func runTls(ctx context.Context, settings *tlsSettings, out io.Writer) error {
 		return fmt.Errorf("probe: %w", err)
 	}
 
-	run, err := tlsAnalysis.AnalyzeConnection(result)
+	run, err := tlsAnalysis.AnalyzeConnection(result, keyBlocklists...)
 	if err != nil {
 		return fmt.Errorf("analyze connection: %w", err)
 	}
@@ -194,6 +214,20 @@ func runTls(ctx context.Context, settings *tlsSettings, out io.Writer) error {
 	}
 
 	return nil
+}
+
+// loadKeyBlocklists reads the badkeys blocklist at path, or nothing when none was given.
+func loadKeyBlocklists(path string) ([]compromised_key.Blocklist, error) {
+	if path == "" {
+		return nil, nil
+	}
+
+	badkeys, err := compromised_key.LoadBadkeys(path)
+	if err != nil {
+		return nil, fmt.Errorf("load badkeys: %w", err)
+	}
+
+	return []compromised_key.Blocklist{badkeys}, nil
 }
 
 // splitTarget reads "host" or "host:port", defaulting to the port a browser would

@@ -11,6 +11,7 @@
 package analysis
 
 import (
+	"github.com/altshiftab/altshift_domain_security/pkg/compromised_key"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/connection_analysis/analysis/internal"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/connection_analysis/rule_id_mappings"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/observation"
@@ -43,8 +44,12 @@ var analyzers = []*analyzer{
 	{name: "extended_master_secret", analyze: analyzeExtendedMasterSecret},
 }
 
-// AnalyzeConnection reports on what a probe found.
-func AnalyzeConnection(result *observation.Observation) (*sarif.Run, error) {
+// AnalyzeConnection reports on what a probe found. The keys of the server's certificates are looked up
+// among Debian's weak OpenSSL keys, and in whichever other blocklists are given.
+func AnalyzeConnection(
+	result *observation.Observation,
+	blocklists ...compromised_key.Blocklist,
+) (*sarif.Run, error) {
 	if result == nil {
 		return nil, nil
 	}
@@ -54,6 +59,8 @@ func AnalyzeConnection(result *observation.Observation) (*sarif.Run, error) {
 	for _, analyzer := range analyzers {
 		allResults = append(allResults, analyzer.analyze(result)...)
 	}
+
+	allResults = append(allResults, analyzeCertificateKeys(result, blocklists)...)
 
 	// A phase the probe abandoned is reported once, here, rather than by each
 	// check that would have used it: the checks cannot tell the difference between

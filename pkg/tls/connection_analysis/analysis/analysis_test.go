@@ -58,6 +58,8 @@ func cleanObservation() *observation.Observation {
 		Renegotiation: &observation.Renegotiation{SecureSupported: pointerTo(true)},
 		Order:         &observation.Order{Tested: true, Applicable: true, ServerEnforces: pointerTo(true)},
 		Session:       &observation.Session{Established: true, Version: 0x0304, OcspStapled: true},
+
+		LeafCertificates: [][]byte{soundCertificate},
 	}
 }
 

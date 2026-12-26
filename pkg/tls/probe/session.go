@@ -43,9 +43,10 @@ func (conn *recordingConn) stream() []byte {
 	return bytes.Clone(conn.received.Bytes())
 }
 
-// probeSession completes one ordinary handshake, which is the only way to see two
-// things: a stapled OCSP response, which the standard library surfaces, and a
-// session ticket, which it does not.
+// probeSession completes one ordinary handshake, which is the only way to see a
+// stapled OCSP response, which the standard library surfaces, and a session ticket,
+// which it does not. Of a server that speaks only TLS 1.3, it is also the only way
+// to see the certificate.
 //
 // The certificate is not verified. Whether it chains to a trusted root is a
 // different question from what this reports on, and refusing to look at a server's
@@ -104,6 +105,10 @@ func (prober *prober) probeSession(ctx context.Context) *observation.Session {
 	session.Version = state.Version
 	session.CipherSuite = state.CipherSuite
 	session.OcspStapled = len(state.OCSPResponse) != 0
+
+	if peerCertificates := state.PeerCertificates; len(peerCertificates) != 0 && peerCertificates[0] != nil {
+		prober.noteLeafCertificate(peerCertificates[0].Raw)
+	}
 
 	session.EarlyData = prober.readEarlyData(conn, recorder, keyLog, keyLogMutex, state)
 

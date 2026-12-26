@@ -40,6 +40,9 @@ const (
 	//nolint:gosec // A rule id naming a TLS extension, not a credential.
 	ExtendedMasterSecretUnsupported = "tls_extended_master_secret_unsupported"
 
+	// The private key of a certificate the server presents is one others hold.
+	CertificateKeyCompromised = "tls_certificate_key_compromised"
+
 	// CheckNotDetermined stands for any check that could not be run, carrying the
 	// name of the check and the reason in its properties. It is one rule rather
 	// than one per check because what a reader needs is the list of what is not

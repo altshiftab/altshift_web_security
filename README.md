@@ -141,7 +141,8 @@ A caller who wants to see a compressed response asks for one with `-H`.
 
 ```
 altshift_web_security tls [-j] [-l {none,note,warning,error}] [-e] [--sni NAME]
-                          [-t SECS] [--connections N] [--concurrency N] HOST[:PORT]
+                          [-t SECS] [--connections N] [--concurrency N]
+                          [--badkeys-blocklist PATH] HOST[:PORT]
 ```
 
 ```
@@ -154,10 +155,16 @@ warning   The server offers 0-RTT early data  (tls_zero_rtt_enabled)
           flight. ...
 ```
 
-Eleven checks, matching the TLS section of an internet.nl report: the versions a server accepts, the
-cipher suites it will negotiate and whether its own preference orders them sensibly, the group and
-signing hash behind its key exchange, record compression, secure and client-initiated renegotiation,
-0-RTT, OCSP stapling, and the extended master secret.
+Twelve checks. Eleven match the TLS section of an internet.nl report: the versions a server accepts,
+the cipher suites it will negotiate and whether its own preference orders them sensibly, the group
+and signing hash behind its key exchange, record compression, secure and client-initiated
+renegotiation, 0-RTT, OCSP stapling, and the extended master secret. The twelfth is whether anyone
+else holds the private key of a certificate the server presents: the keys Debian's OpenSSL generated
+between 2006 and 2008 are always recognised, and those [badkeys](https://badkeys.info) has collected
+are too, when its list is handed over with `--badkeys-blocklist`. A server can hold a certificate per
+kind of key, and which of them a client sees depends on the cipher suites it offers, so the
+certificates are gathered from the handshakes that enumerate those. TLS 1.3 encrypts the certificate,
+so of a server that speaks nothing older only the one an ordinary connection gets is looked at.
 
 The classification is NCSC-NL's *IT Security Guidelines for Transport Layer Security*, 2025-05
 edition, in the form internet.nl applies it: the good, sufficient and phase-out cipher lists are
@@ -165,7 +172,7 @@ theirs verbatim, and anything in none of them is insufficient. The severities ar
 internet.nl reports pass or fail per check rather than a severity -- and are argued in
 `pkg/tls/connection_analysis/rule_id_mappings`.
 
-**A check that could not be run says so.** Ten of the eleven are answered by asking the server;
+**A check that could not be run says so.** Eleven of the twelve are answered by asking the server;
 client-initiated renegotiation is not, because testing it means sending a ClientHello inside an
 already-encrypted connection, and that needs a TLS record layer this deliberately does not
 implement. It is reported as undetermined rather than omitted, because a check that said nothing

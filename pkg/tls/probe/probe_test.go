@@ -7,15 +7,18 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
 	"net"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -55,7 +58,11 @@ func newServer(t *testing.T, config *tls.Config) *observation.Target {
 		t.Fatalf("x509 create certificate: %v", err)
 	}
 
-	config.Certificates = []tls.Certificate{{Certificate: [][]byte{certificateBytes}, PrivateKey: privateKey}}
+	// Whatever certificates the configuration came with are kept beside this one.
+	config.Certificates = append(
+		[]tls.Certificate{{Certificate: [][]byte{certificateBytes}, PrivateKey: privateKey}},
+		config.Certificates...,
+	)
 
 	listener, err := tls.Listen("tcp", "127.0.0.1:0", config)
 	if err != nil {
@@ -487,6 +494,88 @@ func TestProbeAgainstTls13OnlyServer(t *testing.T) {
 
 	if *result.Renegotiation.ClientInitiatedPossible {
 		t.Error("client-initiated renegotiation was reported possible against TLS 1.3, which forbids it")
+	}
+}
+
+// A server with a certificate per kind of key shows each only to a client whose cipher suites call for
+// it, so the one an ordinary client never sees has to be drawn out.
+func TestProbeLeafCertificates(t *testing.T) {
+	t.Parallel()
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa generate key: %v", err)
+	}
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		DNSNames:     []string{"localhost"},
+	}
+	rsaCertificate, err := x509.CreateCertificate(rand.Reader, template, template, &rsaKey.PublicKey, rsaKey)
+	if err != nil {
+		t.Fatalf("x509 create certificate: %v", err)
+	}
+
+	testCases := []struct {
+		name       string
+		minVersion uint16
+		maxVersion uint16
+		// expected is how many certificates should be seen, and expectRsa whether the RSA one is
+		// among them.
+		expected  int
+		expectRsa bool
+	}{
+		{
+			name:       "tls 1.2 shows both",
+			minVersion: tls.VersionTLS12,
+			maxVersion: tls.VersionTLS12,
+			expected:   2,
+			expectRsa:  true,
+		},
+		{
+			name:       "tls 1.2 beside 1.3 still does",
+			minVersion: tls.VersionTLS12,
+			maxVersion: tls.VersionTLS13,
+			expected:   2,
+			expectRsa:  true,
+		},
+		{
+			name:       "tls 1.3 alone shows that of the session",
+			minVersion: tls.VersionTLS13,
+			maxVersion: tls.VersionTLS13,
+			expected:   1,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := newServer(t, &tls.Config{
+				MinVersion:   testCase.minVersion,
+				MaxVersion:   testCase.maxVersion,
+				Certificates: []tls.Certificate{{Certificate: [][]byte{rsaCertificate}, PrivateKey: rsaKey}},
+			})
+
+			result, err := Probe(context.Background(), target, testSettings())
+			if err != nil {
+				t.Fatalf("probe: %v", err)
+			}
+
+			if count := len(result.LeafCertificates); count != testCase.expected {
+				t.Errorf("the probe saw %d certificates, want %d", count, testCase.expected)
+			}
+
+			sawRsa := slices.ContainsFunc(
+				result.LeafCertificates,
+				func(certificate []byte) bool { return bytes.Equal(certificate, rsaCertificate) },
+			)
+			if sawRsa != testCase.expectRsa {
+				t.Errorf("the probe saw the rsa certificate: %v, want %v", sawRsa, testCase.expectRsa)
+			}
+		})
 	}
 }
 

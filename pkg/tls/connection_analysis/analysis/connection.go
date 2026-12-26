@@ -112,12 +112,7 @@ func analyzeZeroRtt(result *observation.Observation) []*sarif.Result {
 	}
 
 	if !session.Established {
-		reason := session.Error
-		if reason == "" {
-			reason = "no session could be established"
-		}
-
-		return []*sarif.Result{internal.MakeNotDeterminedResult("0-RTT", reason)}
+		return []*sarif.Result{internal.MakeNotDeterminedResult("0-RTT", noSessionReason(session))}
 	}
 
 	earlyData := session.EarlyData
@@ -155,6 +150,15 @@ func analyzeZeroRtt(result *observation.Observation) []*sarif.Result {
 	}
 }
 
+// noSessionReason tells why the session was not established.
+func noSessionReason(session *observation.Session) string {
+	if session == nil || session.Error == "" {
+		return "no session could be established"
+	}
+
+	return session.Error
+}
+
 func analyzeOcspStapling(result *observation.Observation) []*sarif.Result {
 	session := result.Session
 	if session == nil {
@@ -162,12 +166,7 @@ func analyzeOcspStapling(result *observation.Observation) []*sarif.Result {
 	}
 
 	if !session.Established {
-		reason := session.Error
-		if reason == "" {
-			reason = "no session could be established"
-		}
-
-		return []*sarif.Result{internal.MakeNotDeterminedResult("OCSP stapling", reason)}
+		return []*sarif.Result{internal.MakeNotDeterminedResult("OCSP stapling", noSessionReason(session))}
 	}
 
 	if session.OcspStapled {

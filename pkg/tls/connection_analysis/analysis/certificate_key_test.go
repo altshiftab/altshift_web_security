@@ -6,11 +6,14 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/altshiftab/altshift_domain_security/pkg/compromised_key"
 	"github.com/altshiftab/altshift_web_security/pkg/tls/connection_analysis/rule_id"
+	"github.com/altshiftab/altshift_web_security/pkg/tls/observation"
+	"github.com/altshiftab/altshift_web_security/pkg/tls/wire"
 	"github.com/altshiftab/utils_go/pkg/sarif"
 )
 
@@ -90,7 +93,9 @@ func TestAnalyzeCertificateKeys(t *testing.T) {
 	testCases := []struct {
 		name         string
 		certificates [][]byte
-		blocklists   []compromised_key.Blocklist
+		// session is that of a server that speaks only TLS 1.3; without one, the server speaks more.
+		session    *observation.Session
+		blocklists []compromised_key.Blocklist
 		// expected are the rules reported, and expectedText what the first says, among other things.
 		expected     []string
 		expectedText []string
@@ -128,6 +133,24 @@ func TestAnalyzeCertificateKeys(t *testing.T) {
 			expectedText: []string{"showed no certificate"},
 		},
 		{
+			name:         "nor is a tls 1.3 session that failed, which is what there is to tell",
+			session:      &observation.Session{Error: "the connection budget was exhausted"},
+			expected:     []string{rule_id.CheckNotDetermined},
+			expectedText: []string{"the connection budget was exhausted"},
+		},
+		{
+			name:         "nor one that failed without saying why",
+			session:      &observation.Session{},
+			expected:     []string{rule_id.CheckNotDetermined},
+			expectedText: []string{"no session could be established"},
+		},
+		{
+			name:         "a tls 1.3 session without a certificate",
+			session:      &observation.Session{Established: true},
+			expected:     []string{rule_id.CheckNotDetermined},
+			expectedText: []string{"showed no certificate"},
+		},
+		{
 			name:         "an unreadable certificate is not a pass, nor does it hide the others",
 			certificates: [][]byte{[]byte("not a certificate"), debianCertificate},
 			expected:     []string{rule_id.CertificateKeyCompromised, rule_id.CheckNotDetermined},
@@ -141,6 +164,13 @@ func TestAnalyzeCertificateKeys(t *testing.T) {
 
 			observed := cleanObservation()
 			observed.LeafCertificates = testCase.certificates
+			if testCase.session != nil {
+				observed.Versions = []*observation.Version{
+					refusedVersion(wire.VersionTls12),
+					acceptedVersion(wire.VersionTls13, 0x1302),
+				}
+				observed.Session = testCase.session
+			}
 
 			results := analyzeCertificateKeys(observed, testCase.blocklists)
 
@@ -153,6 +183,43 @@ func TestAnalyzeCertificateKeys(t *testing.T) {
 				if !strings.Contains(results[0].Message.Text, text) {
 					t.Errorf("message = %q, want it to hold %q", results[0].Message.Text, text)
 				}
+			}
+		})
+	}
+}
+
+func TestAnalyzeConnection_LooksKeysUp(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		certificate []byte
+		blocklists  []compromised_key.Blocklist
+		expected    bool
+	}{
+		{name: "among debian's, unasked", certificate: debianCertificate, expected: true},
+		{name: "a sound key", certificate: soundCertificate},
+		{
+			name:        "in the lists given",
+			certificate: soundCertificate,
+			blocklists:  []compromised_key.Blocklist{everyKey{}},
+			expected:    true,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			observed := cleanObservation()
+			observed.LeafCertificates = [][]byte{testCase.certificate}
+
+			run, err := AnalyzeConnection(observed, testCase.blocklists...)
+			if err != nil {
+				t.Fatalf("AnalyzeConnection() = %v, want nil", err)
+			}
+			if got := slices.Contains(ruleIds(run), rule_id.CertificateKeyCompromised); got != testCase.expected {
+				t.Errorf("AnalyzeConnection() reported %v, want the key among them: %v", ruleIds(run), testCase.expected)
 			}
 		})
 	}

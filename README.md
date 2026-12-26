@@ -160,8 +160,9 @@ the cipher suites it will negotiate and whether its own preference orders them s
 and signing hash behind its key exchange, record compression, secure and client-initiated
 renegotiation, 0-RTT, OCSP stapling, and the extended master secret. The twelfth is whether anyone
 else holds the private key of a certificate the server presents: the keys Debian's OpenSSL generated
-between 2006 and 2008 are always recognised, and those [badkeys](https://badkeys.info) has collected
-are too, when its list is handed over with `--badkeys-blocklist`. A server can hold a certificate per
+between 2006 and 2008 are always recognised, at 1024 and 2048 bits, and those
+[badkeys](https://badkeys.info) has collected are too, other sizes of Debian's among them, when its
+list is handed over with `--badkeys-blocklist`. A server can hold a certificate per
 kind of key, and which of them a client sees depends on the cipher suites it offers, so the
 certificates are gathered from the handshakes that enumerate those. TLS 1.3 encrypts the certificate,
 so of a server that speaks nothing older only the one an ordinary connection gets is looked at.

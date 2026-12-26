@@ -15,6 +15,16 @@ import (
 
 const certificateKeyCheck = "certificate key"
 
+// noCertificateReason tells why there is no certificate to look at. A server that speaks nothing older than
+// TLS 1.3 shows it only in the session that is completed, so without one it had no chance to.
+func noCertificateReason(result *observation.Observation) string {
+	if session := result.Session; onlyTls13(result) && session != nil && !session.Established {
+		return noSessionReason(session)
+	}
+
+	return "the server showed no certificate"
+}
+
 // analyzeCertificateKeys looks the keys of the server's certificates up among Debian's weak OpenSSL
 // keys, and then in whichever other blocklists are given.
 func analyzeCertificateKeys(
@@ -22,9 +32,7 @@ func analyzeCertificateKeys(
 	blocklists []compromised_key.Blocklist,
 ) []*sarif.Result {
 	if len(result.LeafCertificates) == 0 {
-		return []*sarif.Result{
-			internal.MakeNotDeterminedResult(certificateKeyCheck, "the server showed no certificate"),
-		}
+		return []*sarif.Result{internal.MakeNotDeterminedResult(certificateKeyCheck, noCertificateReason(result))}
 	}
 
 	blocklists = append([]compromised_key.Blocklist{compromised_key.DebianOpenssl}, blocklists...)

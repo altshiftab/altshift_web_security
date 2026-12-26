@@ -1,7 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/altshiftab/altshift_domain_security/pkg/compromised_key"
+	"github.com/altshiftab/altshift_web_security/pkg/tls/connection_analysis/rule_id"
 )
 
 func TestSplitTarget(t *testing.T) {
@@ -110,6 +121,71 @@ func TestSubcommandDeclarationsAreValid(t *testing.T) {
 
 			if err := testCase.subcommand.parser.Validate(); err != nil {
 				t.Errorf("the %s parser's own declaration is wrong: %v", testCase.name, err)
+			}
+		})
+	}
+}
+
+// The blocklist a user names has to reach the keys the server shows.
+func TestRunTls_BadkeysBlocklist(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	// The probe breaks off most of its handshakes, which the server would report one by one.
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	keyHash, ok := compromised_key.KeyHash(server.Certificate().PublicKey)
+	if !ok {
+		t.Fatal("the server's key cannot be hashed")
+	}
+
+	// An entry is the first 15 bytes of a key's hash and the number of the collection it is from.
+	const entryHashSize = 15
+	other := keyHash
+	other[0] ^= 0xff
+
+	directory := t.TempDir()
+	writeList := func(name string, hash []byte) string {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, append(bytes.Clone(hash[:entryHashSize]), 1), 0o600); err != nil {
+			t.Fatalf("os write file: %v", err)
+		}
+
+		return path
+	}
+
+	testCases := []struct {
+		name        string
+		blocklist   string
+		expected    bool
+		expectError bool
+	}{
+		{name: "no list"},
+		{name: "a list that holds the key", blocklist: writeList("held.dat", keyHash[:]), expected: true},
+		{name: "a list that does not", blocklist: writeList("other.dat", other[:])},
+		{name: "a list that is not there", blocklist: filepath.Join(directory, "missing.dat"), expectError: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+			settings := &tlsSettings{
+				target:           server.Listener.Addr().String(),
+				timeoutSeconds:   5,
+				asJson:           true,
+				badkeysBlocklist: testCase.blocklist,
+			}
+
+			err := runTls(t.Context(), settings, &out)
+			if (err != nil) != testCase.expectError {
+				t.Fatalf("runTls() = %v, want an error: %v", err, testCase.expectError)
+			}
+			if got := strings.Contains(out.String(), rule_id.CertificateKeyCompromised); got != testCase.expected {
+				t.Errorf("the key was reported: %v, want %v", got, testCase.expected)
 			}
 		})
 	}
